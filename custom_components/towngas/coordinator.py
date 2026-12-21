@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import TownGasApiClient, TownGasApiError, TownGasAuthError
+from .archive import async_archive
 from .const import (
     CONF_ACCESS_TOKEN,
     CONF_REFRESH_TOKEN,
@@ -271,6 +272,15 @@ class TownGasCoordinator(DataUpdateCoordinator[dict[str, dict[str, Any]]]):
             key = sub.get("subs_code") or sub.get("subs_id") or "default"
             data[key] = res
         self._last_update_ts = time.time()
+
+        # 账单归档（fire-and-forget）：落盘失败不影响集成传感器。
+        # 每户一份，账期去重合并，写前留 .bak。放在数据刷新成功后触发。
+        for key, res in data.items():
+            if isinstance(res, dict) and res.get("bills"):
+                self.hass.async_create_task(
+                    async_archive(self.hass, key, res["bills"]),
+                    eager_start=True,
+                )
         return data
 
     @staticmethod
